@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown 转 Word · 本地纯离线工具</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --text: #1e1e1e;
+    --border: #d0d0d0;
+    --editor-bg: #fafafa;
+    --preview-bg: #ffffff;
+    --toolbar-bg: #f3f3f3;
+    --shadow: 0 1px 4px rgba(0,0,0,0.08);
+  }
+  .dark {
+    --bg: #1e1e1e;
+    --text: #d4d4d4;
+    --border: #3c3c3c;
+    --editor-bg: #252526;
+    --preview-bg: #2d2d2d;
+    --toolbar-bg: #333333;
+    --shadow: 0 1px 4px rgba(0,0,0,0.4);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+    transition: background 0.2s, color 0.2s;
+  }
+
+  .toolbar {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+    padding: 6px 10px; background: var(--toolbar-bg); border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow); z-index: 10;
+  }
+  .toolbar button, .toolbar select {
+    padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px;
+    background: var(--bg); color: var(--text); cursor: pointer; font-size: 13px;
+    transition: background 0.15s; white-space: nowrap;
+  }
+  .toolbar button:hover { background: var(--border); }
+  .toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .divider { width: 1px; height: 24px; background: var(--border); margin: 0 4px; }
+
+  .color-btn {
+    width: 28px; height: 28px; border-radius: 4px; border: 2px solid transparent;
+    cursor: pointer; padding: 0; box-shadow: 0 0 0 1px rgba(0,0,0,0.2);
+  }
+  .color-btn:hover { border-color: var(--text); }
+  .color-picker-input { width: 28px; height: 28px; border: none; cursor: pointer; padding: 0; background: transparent; }
+
+  .main {
+    display: flex; flex: 1; overflow: hidden; position: relative;
+  }
+  .pane {
+    flex: 1; display: flex; flex-direction: column; min-width: 200px;
+  }
+  .pane-header {
+    font-size: 13px; font-weight: 600; padding: 6px 12px;
+    background: var(--toolbar-bg); border-bottom: 1px solid var(--border);
+    user-select: none; display: flex; justify-content: space-between; align-items: center;
+  }
+  .editor-wrap, .preview-wrap {
+    flex: 1; overflow: auto; padding: 16px; background: var(--editor-bg);
+  }
+  textarea {
+    width: 100%; height: 100%; border: none; outline: none; resize: none;
+    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace; font-size: 14px;
+    background: transparent; color: var(--text); line-height: 1.6;
+  }
+  .preview-content {
+    background: var(--preview-bg); padding: 24px; border-radius: 4px;
+    box-shadow: var(--shadow); min-height: 100%; word-wrap: break-word;
+    line-height: 1.7; font-size: 15px;
+  }
+
+  .resizer {
+    width: 6px; cursor: col-resize; background: var(--border);
+    transition: background 0.2s; flex-shrink: 0;
+  }
+  .resizer:hover, .resizer.active { background: #007acc; }
+
+  .preview-content h1, .preview-content h2, .preview-content h3,
+  .preview-content h4, .preview-content h5, .preview-content h6 {
+    margin: 12px 0 6px; font-weight: 600; color: var(--text);
+  }
+  .preview-content p { margin: 6px 0; }
+  .preview-content strong { font-weight: bold; }
+  .preview-content em { font-style: italic; }
+  .preview-content code {
+    background: rgba(128,128,128,0.15); padding: 2px 5px; border-radius: 3px;
+    font-family: monospace; font-size: 0.9em;
+  }
+  .preview-content pre {
+    background: rgba(128,128,128,0.1); padding: 12px; border-radius: 6px;
+    overflow-x: auto; margin: 8px 0; border: 1px solid var(--border);
+  }
+  .preview-content pre code { background: none; padding: 0; }
+  .preview-content table {
+    border-collapse: collapse; width: 100%; margin: 10px 0;
+  }
+  .preview-content th, .preview-content td {
+    border: 1px solid var(--border); padding: 6px 10px; text-align: left;
+  }
+  .preview-content th { background: var(--toolbar-bg); }
+  .preview-content ul, .preview-content ol { padding-left: 24px; margin: 6px 0; }
+  .preview-content blockquote {
+    border-left: 4px solid #007acc; padding: 4px 12px; margin: 8px 0;
+    background: rgba(0,122,204,0.05); color: var(--text);
+  }
+  .preview-content img { max-width: 100%; }
+
+  .history-dropdown {
+    position: absolute; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); z-index: 50;
+    max-height: 200px; overflow-y: auto; min-width: 180px; display: none;
+  }
+  .history-dropdown.show { display: block; }
+  .history-item {
+    padding: 6px 12px; cursor: pointer; font-size: 13px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .history-item:hover { background: var(--border); }
+
+  @media print {
+    html, body { height: auto !important; overflow: visible !important; }
+    body { background: white; display: block; }
+    .toolbar, .resizer, .pane-header, #editorPane { display: none !important; }
+    .main { display: block !important; height: auto !important; overflow: visible !important; }
+    #previewPane { display: block !important; width: 100% !important; height: auto !important; overflow: visible !important; }
+    .preview-wrap { height: auto !important; overflow: visible !important; padding: 0; }
+    .preview-content { box-shadow: none !important; padding: 0; height: auto !important; overflow: visible !important; }
+    pre, table, blockquote { break-inside: avoid; }
+    h1, h2, h3, h4 { break-after: avoid; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <!-- 撤销按钮放在最前面 -->
+  <button id="undoBtn" onclick="undo()" disabled title="撤销上一步修改">↩ 撤销</button>
+  <div class="divider"></div>
+  <button onclick="insertMarkdown('**粗体**')" title="粗体 (Ctrl+B)"><b>B</b></button>
+  <button onclick="insertMarkdown('*斜体*')" title="斜体 (Ctrl+I)"><i>I</i></button>
+  <button onclick="insertMarkdown('# ')">H1</button>
+  <button onclick="insertMarkdown('## ')">H2</button>
+  <button onclick="insertMarkdown('- ')" title="无序列表">• 列表</button>
+  <button onclick="insertMarkdown('1. ')" title="有序列表">1. 列表</button>
+  <button onclick="insertMarkdown('`代码`')">代码</button>
+  <button onclick="insertMarkdown('\n```\n\n```')" title="代码块">代码块</button>
+  <button onclick="insertMarkdown('\n| 列1 | 列2 |\n|-----|-----|\n|     |     |\n')">表格</button>
+  <div class="divider"></div>
+  <button class="color-btn" style="background:#e53e3e;" onclick="applyColor('red')" title="红色"></button>
+  <button class="color-btn" style="background:#3182ce;" onclick="applyColor('blue')" title="蓝色"></button>
+  <button class="color-btn" style="background:#38a169;" onclick="applyColor('green')" title="绿色"></button>
+  <button class="color-btn" style="background:#d69e2e;" onclick="applyColor('orange')" title="橙色"></button>
+  <input type="color" class="color-picker-input" id="customColorPicker" value="#000000" title="自定义颜色" onchange="applyCustomColor(this.value)">
+  <div class="divider"></div>
+  <button onclick="exportDocx()" style="background:#007acc;color:white;border:none;">📄 导出 Word</button>
+  <button onclick="exportPDF()">📑 导出 PDF</button>
+  <button onclick="exportFile('txt')">📝 导出 TXT</button>
+  <button onclick="exportFile('md')">📋 导出 MD</button>
+  <div class="divider"></div>
+  <button id="historyBtn" onclick="toggleHistory()" style="position:relative;">🕒 历史记录
+    <span id="historyCount" style="background:red;color:white;border-radius:10px;padding:0 5px;font-size:11px;margin-left:3px;display:none;">0</span>
+    <div class="history-dropdown" id="historyDropdown"></div>
+  </button>
+  <button onclick="toggleDark()">🌓 暗色模式</button>
+  <button onclick="clearAll()" style="color:#c33;">🗑 清空</button>
+</div>
+
+<div class="main">
+  <div class="pane" id="editorPane">
+    <div class="pane-header">📝 Markdown 源码（粘贴AI内容到这里）</div>
+    <div class="editor-wrap">
+      <textarea id="editor" placeholder="在此粘贴 Markdown 内容..."></textarea>
+    </div>
+  </div>
+  <div class="resizer" id="resizer"></div>
+  <div class="pane" id="previewPane">
+    <div class="pane-header">👁 预览 (Word 风格)</div>
+    <div class="preview-wrap">
+      <div class="preview-content" id="preview"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ───────────────────────── 全局元素 ─────────────────────────
+const editor = document.getElementById('editor');
+const preview = document.getElementById('preview');
+const resizer = document.getElementById('resizer');
+const editorPane = document.getElementById('editorPane');
+const previewPane = document.getElementById('previewPane');
+const historyDropdown = document.getElementById('historyDropdown');
+const historyBtn = document.getElementById('historyBtn');
+const historyCount = document.getElementById('historyCount');
+const undoBtn = document.getElementById('undoBtn');
+
+// ───────────────────────── 撤销栈管理 ─────────────────────────
+const undoStack = [];
+const MAX_UNDO = 50;
+let undoTimer = null;
+
+function pushUndoState() {
+  // 栈顶与当前值相同时不重复添加
+  if (undoStack.length > 0 && undoStack[undoStack.length - 1] === editor.value) return;
+  undoStack.push(editor.value);
+  if (undoStack.length > MAX_UNDO) undoStack.shift(); // 限制大小
+  undoBtn.disabled = false;
+}
+
+// 防抖推送：连续输入时只保留最后一次状态
+function debouncedPushUndo() {
+  if (undoTimer) clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => {
+    pushUndoState();
+  }, 400);
+}
+
+function undo() {
+  if (undoStack.length === 0) return;
+  // 如果当前文本与栈顶相同，说明最后是撤销操作，直接弹出即可
+  // 如果不同，说明有未保存的修改，先忽略当前状态，弹出上一个状态
+  if (undoStack[undoStack.length - 1] !== editor.value) {
+    // 有未保存的更改，直接弹出上一个状态作为撤销结果
+  }
+  const previousState = undoStack.pop();
+  editor.value = previousState;
+  updatePreview();
+  if (undoStack.length === 0) undoBtn.disabled = true;
+  // 清除防抖定时器，防止自动保存覆盖
+  if (undoTimer) clearTimeout(undoTimer);
+}
+
+// ───────────────────────── 暗色模式 ─────────────────────────
+function toggleDark() {
+  document.body.classList.toggle('dark');
+  localStorage.setItem('md-dark', document.body.classList.contains('dark'));
+}
+if (localStorage.getItem('md-dark') === 'true') document.body.classList.add('dark');
+
+// ───────────────────────── 拖拽分栏宽度 ─────────────────────────
+let isResizing = false;
+resizer.addEventListener('mousedown', (e) => {
+  isResizing = true;
+  resizer.classList.add('active');
+  document.body.style.cursor = 'col-resize';
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isResizing) return;
+  const main = document.querySelector('.main');
+  const rect = main.getBoundingClientRect();
+  const offsetX = e.clientX - rect.left;
+  const totalWidth = rect.width;
+  const leftPercent = (offsetX / totalWidth) * 100;
+  if (leftPercent > 15 && leftPercent < 85) {
+    editorPane.style.flex = `0 0 ${leftPercent}%`;
+    previewPane.style.flex = `0 0 ${100 - leftPercent}%`;
+  }
+});
+window.addEventListener('mouseup', () => {
+  if (isResizing) {
+    isResizing = false;
+    resizer.classList.remove('active');
+    document.body.style.cursor = '';
+  }
+});
+
+// ───────────────────────── 智能清洗函数 ─────────────────────────
+function cleanText(str) {
+  str = str.replace(/[\u200B-\u200F\uFEFF\u200E\u200F]/g, '');
+  str = str.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  str = str.replace(/\n{3,}/g, '\n\n');
+  return str.trim();
+}
+
+// ───────────────────────── 粘贴事件清洗 ─────────────────────────
+editor.addEventListener('paste', function(e) {
+  e.preventDefault();
+  // 粘贴前保存当前状态
+  pushUndoState();
+  if (undoTimer) clearTimeout(undoTimer);
+  let text = (e.clipboardData || window.clipboardData).getData('text/plain');
+  text = cleanText(text);
+  const start = this.selectionStart;
+  const end = this.selectionEnd;
+  const before = this.value.substring(0, start);
+  const after = this.value.substring(end);
+  this.value = before + text + after;
+  this.selectionStart = this.selectionEnd = start + text.length;
+  updatePreview();
+  saveHistory();
+});
+
+// 普通输入事件：防抖保存撤销状态
+editor.addEventListener('input', () => {
+  updatePreview();
+  saveHistory();
+  debouncedPushUndo();
+});
+
+// ───────────────────────── 颜色功能 ─────────────────────────
+function applyColor(color) {
+  // 保存状态
+  pushUndoState();
+  if (undoTimer) clearTimeout(undoTimer);
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  const selectedText = editor.value.substring(start, end);
+  if (start === end) {
+    const tag = `<span style="color:${color}"></span>`;
+    editor.value = editor.value.substring(0, start) + tag + editor.value.substring(end);
+    editor.selectionStart = editor.selectionEnd = start + tag.length - 7;
+  } else {
+    const wrapped = `<span style="color:${color}">${selectedText}</span>`;
+    editor.value = editor.value.substring(0, start) + wrapped + editor.value.substring(end);
+    editor.selectionStart = start;
+    editor.selectionEnd = start + wrapped.length;
+  }
+  editor.focus();
+  updatePreview();
+  saveHistory();
+}
+
+function applyCustomColor(color) {
+  applyColor(color);
+}
+
+// ───────────────────────── Markdown 解析（支持颜色 span） ─────────────────────────
+function parseMarkdown(md) {
+  let protectedSpans = [];
+  md = md.replace(/<span style="color:(#[0-9a-fA-F]{3,6}|[a-z]+)">(.*?)<\/span>/gi, (match, color, text) => {
+    const placeholder = `@@PROTECTED_SPAN_${protectedSpans.length}@@`;
+    protectedSpans.push({ color, text });
+    return placeholder;
+  });
+
+  let html = md.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (match, lang, code) => `<pre><code>${code}</code></pre>`);
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  html = html.replace(/^###### (.+)$/gm, '<h6>$1</h6>');
+  html = html.replace(/^##### (.+)$/gm, '<h5>$1</h5>');
+  html = html.replace(/^#### (.+)$/gm, '<h4>$1</h4>');
+  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
+  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+  html = html.replace(/^(\s*[-*+] .+)$/gm, '<li>$1</li>');
+  html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+  html = html.replace(/^(\s*\d+\. .+)$/gm, '<li>$1</li>');
+  html = html.replace(/(<li>.*<\/li>\n?)+/g, (match) => {
+    if (match.startsWith('<ul>')) return match;
+    return `<ol>${match}</ol>`;
+  });
+  html = html.replace(/^&gt; (.*)$/gm, '<blockquote>$1</blockquote>');
+  html = html.replace(/^(-{3,}|\*{3,})$/gm, '<hr>');
+  html = html.replace(/^(\|.+\|)\n(\|[-: |]+\|)\n((?:\|.+\|\n?)+)/gm, (match, header, align, rows) => {
+    const headers = header.split('|').filter(c => c.trim() !== '').map(c => `<th>${c.trim()}</th>`).join('');
+    const bodyRows = rows.trim().split('\n').map(row => {
+      const cells = row.split('|').filter(c => c.trim() !== '').map(c => `<td>${c.trim()}</td>`).join('');
+      return `<tr>${cells}</tr>`;
+    }).join('');
+    return `<table><thead><tr>${headers}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+  });
+  html = html.replace(/(?:\n\n|^)((?:(?!<(?:h[1-6]|ul|ol|li|pre|blockquote|table|hr|img|div|p))[^\n])+)/g, '<p>$1</p>');
+  html = html.replace(/<li>(\s*[-*+]|\d+\.)\s*/g, '<li>');
+
+  protectedSpans.forEach((span, index) => {
+    const placeholder = `@@PROTECTED_SPAN_${index}@@`;
+    html = html.replace(placeholder, `<span style="color:${span.color}">${span.text}</span>`);
+  });
+
+  return html;
+}
+
+function updatePreview() {
+  const md = editor.value;
+  const html = parseMarkdown(md);
+  preview.innerHTML = html;
+}
+
+// ───────────────────────── 工具栏插入 ─────────────────────────
+function insertMarkdown(syntax) {
+  // 插入前保存状态
+  pushUndoState();
+  if (undoTimer) clearTimeout(undoTimer);
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  const text = editor.value;
+  editor.value = text.substring(0, start) + syntax + text.substring(end);
+  editor.selectionStart = editor.selectionEnd = start + syntax.length;
+  editor.focus();
+  updatePreview();
+  saveHistory();
+}
+
+editor.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'b') {
+    e.preventDefault();
+    insertMarkdown('**粗体**');
+  } else if (e.ctrlKey && e.key === 'i') {
+    e.preventDefault();
+    insertMarkdown('*斜体*');
+  }
+});
+
+// ───────────────────────── 历史记录 ─────────────────────────
+const MAX_HISTORY = 15;
+function getHistory() {
+  try { return JSON.parse(localStorage.getItem('md-history') || '[]'); } catch(e) { return []; }
+}
+function saveHistory() {
+  const content = editor.value;
+  if (!content.trim()) return;
+  let history = getHistory();
+  history = history.filter(item => item.content !== content);
+  history.unshift({ content, time: new Date().toLocaleString() });
+  if (history.length > MAX_HISTORY) history.pop();
+  localStorage.setItem('md-history', JSON.stringify(history));
+  updateHistoryUI();
+}
+function updateHistoryUI() {
+  const history = getHistory();
+  historyCount.textContent = history.length;
+  historyCount.style.display = history.length > 0 ? 'inline' : 'none';
+  historyDropdown.innerHTML = history.map((item, idx) => 
+    `<div class="history-item" onclick="restoreHistory(${idx})" title="${item.time}">${item.content.substring(0, 60)}...</div>`
+  ).join('');
+}
+function restoreHistory(index) {
+  const history = getHistory();
+  if (history[index]) {
+    editor.value = history[index].content;
+    updatePreview();
+    historyDropdown.classList.remove('show');
+  }
+}
+function toggleHistory() { historyDropdown.classList.toggle('show'); }
+document.addEventListener('click', (e) => {
+  if (!historyBtn.contains(e.target)) historyDropdown.classList.remove('show');
+});
+window.addEventListener('load', () => {
+  const history = getHistory();
+  if (history.length > 0) editor.value = history[0].content;
+  updatePreview();
+  updateHistoryUI();
+  // 初始状态加入撤销栈
+  pushUndoState();
+});
+
+// ───────────────────────── 导出功能 ─────────────────────────
+function getStyledHTML() {
+  const content = preview.innerHTML;
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Markdown导出</title>
+<style>
+  body { font-family: 'Segoe UI', 'Calibri', sans-serif; line-height:1.6; padding:30px; max-width:800px; margin:auto; color:#333; }
+  h1,h2,h3,h4,h5,h6 { color:#1e1e1e; }
+  table { border-collapse: collapse; width:100%; margin:10px 0; }
+  th, td { border:1px solid #aaa; padding:6px 10px; }
+  th { background:#f0f0f0; }
+  pre { background:#f5f5f5; padding:10px; border-radius:5px; }
+  code { background:#eee; padding:2px 4px; border-radius:3px; font-family:monospace; }
+  blockquote { border-left:4px solid #007acc; padding-left:12px; color:#555; }
+  img { max-width:100%; }
+</style>
+</head>
+<body>${content}</body>
+</html>`;
+}
+
+function exportDocx() {
+  const fullHTML = getStyledHTML();
+  const blob = new Blob([fullHTML], { type: 'application/msword' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '文档.doc';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportPDF() {
+  window.print();
+}
+
+function exportFile(type) {
+  let content = '';
+  let mime = 'text/plain';
+  let ext = 'txt';
+  if (type === 'txt') {
+    const tempDiv = document.createElement('div');
+    tempDiv.innerHTML = preview.innerHTML;
+    content = tempDiv.textContent || tempDiv.innerText || '';
+  } else if (type === 'md') {
+    content = editor.value;
+    ext = 'md';
+    mime = 'text/markdown';
+  }
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `文档.${ext}`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function clearAll() {
+  if (confirm('确定清空编辑区和所有历史记录吗？')) {
+    editor.value = '';
+    preview.innerHTML = '';
+    localStorage.removeItem('md-history');
+    updateHistoryUI();
+    // 清空后也加入撤销栈
+    pushUndoState();
+  }
+}
+
+// 启动历史UI
+updateHistoryUI();
+</script>
+</body>
+</html>
